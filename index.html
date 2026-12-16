@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Colonist - Villes & Chevaliers</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="setup-modal" class="modal">
+  <div class="modal-card">
+    <div class="logo-banner">
+      <h1>🏰 COLONIST</h1>
+      <span class="badge-expansion">VILLES & CHEVALIERS</span>
+    </div>
+    <p class="subtitle">Règles Officielles • 2 à 4 Joueurs</p>
+    <div class="form-group">
+      <label>Nombre de joueurs</label>
+      <select id="player-count">
+        <option value="2">2 Joueurs (Vous + 1 Bot)</option>
+        <option value="3">3 Joueurs (Vous + 2 Bots)</option>
+        <option value="4" selected>4 Joueurs (Vous + 3 Bots)</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Nombre de joueurs humains (sur le même écran)</label>
+      <select id="human-count">
+        <option value="1" selected>1 humain</option>
+        <option value="2">2 humains</option>
+        <option value="3">3 humains</option>
+        <option value="4">4 humains</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Points de victoire pour gagner</label>
+      <input type="number" id="vp-target" value="13" min="8" max="18">
+    </div>
+    <div class="form-group">
+      <label>Niveau des Bots IA</label>
+      <select id="ai-difficulty">
+        <option value="easy">Novice</option>
+        <option value="normal" selected>Stratège (Standard)</option>
+      </select>
+    </div>
+    <button id="start-btn" class="btn-play">▶ LANCER LA PARTIE</button>
+  </div>
+</div>
+
+<div id="game-container" class="hidden">
+  <header id="top-bar">
+    <div class="barbarian-widget">
+      <span class="widget-title">🏴‍☠️ Flotte Barbare</span>
+      <div id="barbarian-steps">
+        <div class="step active">1</div><div class="step">2</div><div class="step">3</div>
+        <div class="step">4</div><div class="step">5</div><div class="step">6</div>
+        <div class="step danger">⚔️</div>
+      </div>
+      <div class="defense-pill" id="defense-status">🛡️ Défense: 0 | 🏙️ Villes: 0</div>
+    </div>
+    <div id="turn-banner" class="turn-banner">Phase de placement</div>
+    <div class="top-actions">
+      <button id="progress-btn" class="btn-top btn-progress">📜 Progrès (<span id="prog-count">0</span>/4)</button>
+      <button id="trade-btn" class="btn-top btn-trade">🤝 Commerce</button>
+      <button id="rules-btn" class="btn-top">📖 Règles</button>
+    </div>
+  </header>
+
+  <main id="main-stage">
+    <div id="board-wrapper">
+      <svg id="hex-board" viewBox="0 0 820 640"></svg>
+      <div class="dice-dock">
+        <div class="dice-group">
+          <div id="die-red" class="die red" title="Dé Rouge">?</div>
+          <div id="die-yellow" class="die yellow" title="Dé Jaune">?</div>
+          <div id="die-event" class="die event" title="Dé Événement">?</div>
+        </div>
+        <button id="roll-btn" class="btn-roll">🎲 Lancer</button>
+        <button id="end-turn-btn" class="btn-end" disabled>⏭️ Fin du tour</button>
+      </div>
+    </div>
+    <aside id="right-sidebar">
+      <div class="sidebar-section">
+        <h3>Joueurs & Défenseur</h3>
+        <div id="players-list"></div>
+      </div>
+      <div class="sidebar-section log-section">
+        <h3>Journal de partie</h3>
+        <div id="log-entries"></div>
+      </div>
+    </aside>
+  </main>
+
+  <footer id="bottom-dock">
+    <div class="hand-container">
+      <div class="hand-group">
+        <span class="group-label">Vos Ressources</span>
+        <div class="cards-list">
+          <div class="res-card wood"><span class="icon">🌲</span><span class="count" id="res-wood">0</span><span class="name">Bois</span></div>
+          <div class="res-card brick"><span class="icon">🧱</span><span class="count" id="res-brick">0</span><span class="name">Argile</span></div>
+          <div class="res-card sheep"><span class="icon">🐑</span><span class="count" id="res-sheep">0</span><span class="name">Mouton</span></div>
+          <div class="res-card wheat"><span class="icon">🌾</span><span class="count" id="res-wheat">0</span><span class="name">Blé</span></div>
+          <div class="res-card ore"><span class="icon">⛰️</span><span class="count" id="res-ore">0</span><span class="name">Minerai</span></div>
+        </div>
+      </div>
+      <div class="hand-group">
+        <span class="group-label">Vos Marchandises</span>
+        <div class="cards-list">
+          <div class="res-card cloth"><span class="icon">🧵</span><span class="count" id="com-cloth">0</span><span class="name">Drap</span></div>
+          <div class="res-card coin"><span class="icon">🪙</span><span class="count" id="com-coin">0</span><span class="name">Pièce</span></div>
+          <div class="res-card paper"><span class="icon">📜</span><span class="count" id="com-paper">0</span><span class="name">Papier</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="actions-container">
+      <div class="action-group">
+        <span class="group-label">Construire</span>
+        <div class="btn-row">
+          <button class="build-btn" id="btn-road" onclick="game.setBuildMode('road')"><span>🛣️ Route</span><small>🌲🧱</small></button>
+          <button class="build-btn" id="btn-settlement" onclick="game.setBuildMode('settlement')"><span>🏠 Colonie</span><small>🌲🧱🐑🌾</small></button>
+          <button class="build-btn" id="btn-city" onclick="game.setBuildMode('city')"><span>🏙️ Ville</span><small>🌾🌾⛰️⛰️⛰️</small></button>
+          <button class="build-btn" id="btn-wall" onclick="game.setBuildMode('wall')"><span>🧱 Rempart</span><small>🧱🧱</small></button>
+        </div>
+      </div>
+      <div class="action-group">
+        <span class="group-label">Chevaliers</span>
+        <div class="btn-row">
+          <button class="build-btn knight-btn" id="btn-knight" onclick="game.setBuildMode('knight')"><span>⚔️ Recruter</span><small>🐑⛰️ (Route)</small></button>
+          <button class="build-btn knight-btn" id="btn-activate" onclick="game.setBuildMode('activate')"><span>⚡ Activer</span><small>🌾 (1 Blé)</small></button>
+          <button class="build-btn knight-btn" id="btn-promote" onclick="game.setBuildMode('promote')"><span>⬆️ Promouvoir</span><small>🐑⛰️</small></button>
+        </div>
+      </div>
+      <div class="action-group">
+        <span class="group-label">Améliorer Ville</span>
+        <div class="btn-row">
+          <button class="build-btn imp-btn" onclick="game.upgradeCity('trade')"><span>💰 Commerce</span><small>Niv <b id="lvl-trade">0</b> (<span id="cost-trade">1</span>🧵) <span id="metro-badge-trade"></span></small></button>
+          <button class="build-btn imp-btn" onclick="game.upgradeCity('politics')"><span>👑 Politique</span><small>Niv <b id="lvl-politics">0</b> (<span id="cost-politics">1</span>🪙) <span id="metro-badge-politics"></span></small></button>
+          <button class="build-btn imp-btn" onclick="game.upgradeCity('science')"><span>🔬 Science</span><small>Niv <b id="lvl-science">0</b> (<span id="cost-science">1</span>📜) <span id="metro-badge-science"></span></small></button>
+        </div>
+      </div>
+    </div>
+  </footer>
+</div>
+
+<div id="progress-modal" class="modal hidden">
+  <div class="modal-card progress-card">
+    <h2>📜 Vos Cartes Progrès (Max 4 en main)</h2>
+    <p class="subtitle">Piochées quand le Dé Événement correspond à votre arbre (Dé Rouge ≤ Niveau + 1)</p>
+    <div id="progress-cards-list" class="progress-list"></div>
+    <button class="btn-cancel" onclick="document.getElementById('progress-modal').classList.add('hidden')">Fermer</button>
+  </div>
+</div>
+
+<div id="discard-modal" class="modal hidden">
+  <div class="modal-card">
+    <h2>🦹 Le Voleur (7) - Défausse</h2>
+    <p class="subtitle" id="discard-instruction">Vous avez trop de cartes ! Sélectionnez les cartes à défausser :</p>
+    <div id="discard-selection" class="discard-grid"></div>
+    <button id="confirm-discard-btn" class="btn-play" disabled>Confirmer la défausse</button>
+  </div>
+</div>
+
+<div id="trade-modal" class="modal hidden">
+  <div class="modal-card">
+    <h2>🤝 Commerce & Ports Maritimes</h2>
+    <p class="subtitle" id="player-ports-info">Vos ports actifs : Aucun (Banque 4:1)</p>
+    <div class="trade-row">
+      <div class="trade-col-qty"><label>Qté</label><select id="trade-give-qty"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></div>
+      <div class="trade-col-card"><label>Je donne :</label><select id="trade-give"></select></div>
+    </div>
+    <div class="trade-row">
+      <div class="trade-col-qty"><label>Qté</label><select id="trade-receive-qty"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></div>
+      <div class="trade-col-card"><label>Je demande :</label><select id="trade-receive"></select></div>
+    </div>
+    <button id="trade-players-btn" class="btn-play">Proposer aux Joueurs (Libre)</button>
+    <button id="trade-bank-btn" class="btn-play btn-bank">Échanger avec la Banque (4:1)</button>
+    <button class="btn-cancel" onclick="document.getElementById('trade-modal').classList.add('hidden')">Annuler</button>
+  </div>
+</div>
+
+<div id="rules-modal" class="modal hidden">
+  <div class="modal-card rules-card">
+    <h2>📖 Règles Officielles : Villes & Chevaliers</h2>
+    <p class="subtitle">• <b>Cartes Progrès :</b> Dé Événement 💰, 👑 ou 🔬 + Dé Rouge ≤ Niveau + 1 (max 4 en main).</p>
+    <p class="subtitle">• <b>Défenseur de Catane (🛡️ +1 PV) :</b> Plus forte défense active lors d'une attaque repoussée.</p>
+    <p class="subtitle">• <b>Voleur & Barbares :</b> Le Voleur reste bloqué jusqu'à la 1ère attaque des barbares. Ensuite, un 7 permet de le déplacer sur une tuile et de voler 1 carte.</p>
+    <p class="subtitle">• <b>Métropoles & Ports :</b> Niveau 4 en premier = Métropole (+2 PV, ravie au niveau 5). Défausse de moitié au-delà de 7 cartes (+2 par rempart).</p>
+    <button class="btn-play" onclick="document.getElementById('rules-modal').classList.add('hidden')">Compris</button>
+  </div>
+</div>
+
+<script src="game.js?v=20261216-2"></script>
+</body>
+</html>
