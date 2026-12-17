@@ -176,10 +176,10 @@ class ColonistKnightsGame {
         const coastalEdges = this.edges.filter(e => e.hexCount === 1);
         const shuffledPorts = [...PORT_TYPES].sort(() => Math.random() - 0.5);
         this.ports = new Array();
-        const step = Math.floor(coastalEdges.length / shuffledPorts.length);
-
+        // Répartition régulière des 9 ports sur les arêtes côtières, sans doublon.
         shuffledPorts.forEach((pInfo, idx) => {
-            const edge = coastalEdges[(idx * step) % coastalEdges.length];
+            const coastIndex = Math.round(idx * coastalEdges.length / shuffledPorts.length) % coastalEdges.length;
+            const edge = coastalEdges[coastIndex];
             const midX = (edge.v1.x + edge.v2.x) / 2;
             const midY = (edge.v1.y + edge.v2.y) / 2;
             const dx = midX - 410;
@@ -227,8 +227,11 @@ class ColonistKnightsGame {
             (port.v1.building && port.v1.building.owner === playerId) ||
             (port.v2.building && port.v2.building.owner === playerId)
         );
-        if (playerPorts.some(p => p.type === '2:1' && p.res === cardKey)) return 2;
-        if (playerPorts.some(p => p.type === '3:1')) return 3;
+        // Un port spécialisé ne réduit le taux que pour la ressource représentée.
+        if (['wood', 'brick', 'sheep', 'wheat', 'ore'].includes(cardKey) &&
+            playerPorts.some(port => port.type === '2:1' && port.res === cardKey)) return 2;
+        // En Villes & Chevaliers, le port 3:1 fonctionne aussi pour les marchandises.
+        if (playerPorts.some(port => port.type === '3:1')) return 3;
         return 4;
     }
 
@@ -445,7 +448,7 @@ class ColonistKnightsGame {
     }
      handleVertexClick(v) {
         const p = this.players[this.currentTurn];
-        if (p.isAI || this.movingRobber) return;
+        if (p.isAI || this.movingRobber || (window.network && network.active && network.localPlayerId !== this.currentTurn)) return;
 
         if (this.setupPhase) {
             if (this.buildMode === 'settlement' && this.canPlaceSettlementAt(v, p.id)) {
@@ -519,7 +522,7 @@ class ColonistKnightsGame {
 
     handleEdgeClick(edge) {
         const p = this.players[this.currentTurn];
-        if (p.isAI || this.movingRobber || !this.canPlaceRoadAt(edge, p.id)) return;
+        if (p.isAI || this.movingRobber || (window.network && network.active && network.localPlayerId !== this.currentTurn) || !this.canPlaceRoadAt(edge, p.id)) return;
 
         if (this.setupPhase && this.buildMode === 'road') {
             edge.owner = p.id;
@@ -556,7 +559,7 @@ class ColonistKnightsGame {
         this.currentTurn = this.setupOrder[this.setupIndex];
         const player = this.players[this.currentTurn];
         if (player.isAI) {
-            this.placeBotSetup(player);
+            if (!window.network || !network.active || network.isHost) this.placeBotSetup(player);
             return;
         }
         this.setBuildMode('settlement');
@@ -566,28 +569,14 @@ class ColonistKnightsGame {
     }
 
     grantStartingResources(player, vertex) {
-        // La deuxième implantation est une ville : elle rapporte une ressource
-        // de base par tuile productive adjacente. Les marchandises de métropole
-        // (drap, pièce, papier) ne sont jamais distribuées au placement.
         const baseResources = new Set(['wood', 'brick', 'sheep', 'wheat', 'ore']);
         const gains = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
-
         this.hexes.forEach(hex => {
-            if (hex.vertices.includes(vertex) && hex.terrain && baseResources.has(hex.terrain.type)) {
-                gains[hex.terrain.type] += 1;
-            }
+            if (hex.vertices.includes(vertex) && hex.terrain && baseResources.has(hex.terrain.type)) gains[hex.terrain.type]++;
         });
-
-        Object.keys(gains).forEach(resource => {
-            player.resources[resource] += gains[resource];
-        });
-
-        const labels = Object.entries(gains)
-            .filter(([, count]) => count > 0)
-            .map(([resource, count]) => `${count} ${CARD_LABELS[resource]}`);
-        this.log(labels.length
-            ? `🎁 ${player.name} reçoit ses ressources de départ : ${labels.join(', ')}.`
-            : `🎁 ${player.name} ne reçoit aucune ressource : sa ville est adjacente uniquement au désert.`);
+        Object.keys(gains).forEach(key => player.resources[key] += gains[key]);
+        const labels = Object.entries(gains).filter(([, n]) => n > 0).map(([key, n]) => `${n} ${CARD_LABELS[key]}`);
+        this.log(labels.length ? `🎁 ${player.name} reçoit ses ressources de départ : ${labels.join(', ')}.` : `🎁 ${player.name} ne reçoit aucune ressource : sa ville est adjacente uniquement au désert.`);
     }
 
     placeBotSetup(bot) {
@@ -606,6 +595,7 @@ class ColonistKnightsGame {
 
     rollDice() {
         if (this.setupPhase || this.diceRolled) return;
+        if (window.network && network.active && network.localPlayerId !== this.currentTurn && !(network.isHost && this.players[this.currentTurn]?.isAI)) return;
         const red = Math.floor(Math.random() * 6) + 1;
         const yellow = Math.floor(Math.random() * 6) + 1;
         const events = Array.of('🏴‍☠️', '🏴‍☠️', '🏴‍☠️', '💰', '👑', '🔬');
@@ -669,6 +659,7 @@ class ColonistKnightsGame {
     }
 
     openProgressModal() {
+        if (window.network && network.active && network.localPlayerId !== this.currentTurn) return;
         const me = this.players[this.currentTurn];
         const list = document.getElementById('progress-cards-list');
         list.innerHTML = '';
@@ -707,6 +698,7 @@ class ColonistKnightsGame {
     }
 
     playProgressCard(cardIndex) {
+        if (window.network && network.active && network.localPlayerId !== this.currentTurn) return;
         if (this.setupPhase || !this.diceRolled || this.players[this.currentTurn].isAI) {
             return this.log("⚠️ Vous ne pouvez jouer une carte Progrès que pendant votre tour après avoir lancé les dés.");
         }
@@ -830,6 +822,7 @@ class ColonistKnightsGame {
 
     handleHexClick(hex) {
         if (!this.movingRobber || hex.robber) return;
+        if (window.network && network.active && network.localPlayerId !== this.currentTurn) return;
         this.movingRobber = false;
         document.getElementById('end-turn-btn').disabled = false;
         this.moveRobberTo(hex, this.players[this.currentTurn]);
@@ -956,6 +949,7 @@ class ColonistKnightsGame {
     }
 
     confirmDiscard() {
+        if (window.network && network.active && network.localPlayerId !== this.currentTurn) return;
         const me = this.players[this.currentTurn];
         for (let key in this.discardPool) {
             const entry = this.discardPool[key];
@@ -969,6 +963,7 @@ class ColonistKnightsGame {
     }
 
     openTradeModal() {
+        if (window.network && network.active && network.localPlayerId !== this.currentTurn) return;
         if (this.setupPhase || !this.diceRolled || this.players[this.currentTurn].isAI || this.movingRobber) {
             return this.log("⚠️ Vous ne pouvez commercer que pendant votre tour après avoir lancé les dés.");
         }
@@ -997,17 +992,22 @@ class ColonistKnightsGame {
         document.getElementById('player-ports-info').textContent =
             portNames.length > 0 ? `Vos ports actifs : ${portNames.join(', ')}` : "Vos ports actifs : Aucun (Banque 4:1)";
 
+        const playerTradeBtn = document.getElementById('trade-players-btn');
+        playerTradeBtn.disabled = !!(window.network && network.active);
+        playerTradeBtn.textContent = (window.network && network.active) ? 'Échanges entre humains (non disponibles)' : 'Proposer aux Joueurs (Libre)';
         this.updateBankTradeButtonLabel();
         giveSel.onchange = () => this.updateBankTradeButtonLabel();
         document.getElementById('trade-modal').classList.remove('hidden');
     }
 updateBankTradeButtonLabel() {
         const giveKey = document.getElementById('trade-give').value;
-        const rate = this.getBankTradeRate(0, giveKey);
+        const rate = this.getBankTradeRate(this.currentTurn, giveKey);
         document.getElementById('trade-bank-btn').textContent = `Échanger avec la Banque (${rate}:1)`;
     }
 
     executePlayerTrade() {
+        if (window.network && network.active && network.localPlayerId !== this.currentTurn) return;
+        if (window.network && network.active) return this.log('🤝 Les offres et acceptations d’échanges entre joueurs en ligne nécessitent encore leur propre interface. Utilisez les échanges avec la banque pour le moment.');
         const me = this.players[this.currentTurn];
         const giveKey = document.getElementById('trade-give').value;
         const recKey = document.getElementById('trade-receive').value;
@@ -1043,23 +1043,28 @@ updateBankTradeButtonLabel() {
     }
 
     executeBankTrade() {
+        if (window.network && network.active && network.localPlayerId !== this.currentTurn) return;
         const me = this.players[this.currentTurn];
         const giveKey = document.getElementById('trade-give').value;
         const recKey = document.getElementById('trade-receive').value;
-        const rate = this.getBankTradeRate(0, giveKey);
+        const giveQty = Math.max(1, parseInt(document.getElementById('trade-give-qty').value, 10) || 1);
+        const recQty = Math.max(1, parseInt(document.getElementById('trade-receive-qty').value, 10) || 1);
+        const rate = this.getBankTradeRate(this.currentTurn, giveKey);
 
         if (giveKey === recKey) return this.log("⚠️ Choisissez deux cartes différentes.");
+        if (giveQty !== rate * recQty) {
+            return this.log(`⚠️ Le taux applicable est ${rate}:1 : indiquez exactement ${rate * recQty} cartes données pour ${recQty} reçue(s).`);
+        }
 
         const giveCat = me.resources[giveKey] !== undefined ? 'resources' : 'commodities';
         const recCat = me.resources[recKey] !== undefined ? 'resources' : 'commodities';
-
-        if (me[giveCat][giveKey] < rate) {
-            return this.log(`❌ Il faut ${rate} ${CARD_LABELS[giveKey]} pour cet échange maritime (${rate}:1).`);
+        if (me[giveCat][giveKey] < giveQty) {
+            return this.log(`❌ Vous ne possédez que ${me[giveCat][giveKey]} ${CARD_LABELS[giveKey]} ; il en faut ${giveQty}.`);
         }
 
-        me[giveCat][giveKey] -= rate;
-        me[recCat][recKey] += 1;
-        this.log(`🏦 Échange maritime (${rate}:1) : -${rate} ${CARD_LABELS[giveKey]} contre +1 ${CARD_LABELS[recKey]}.`);
+        me[giveCat][giveKey] -= giveQty;
+        me[recCat][recKey] += recQty;
+        this.log(`🏦 Échange avec la banque (${rate}:1) : -${giveQty} ${CARD_LABELS[giveKey]} contre +${recQty} ${CARD_LABELS[recKey]}.`);
         document.getElementById('trade-modal').classList.add('hidden');
         this.updateUI();
     }
@@ -1150,6 +1155,7 @@ updateBankTradeButtonLabel() {
         this.renderBoard();
     }
   upgradeCity(domain) {
+        if (window.network && network.active && network.localPlayerId !== this.currentTurn) return;
         const p = this.players[this.currentTurn];
         if (!this.diceRolled || this.movingRobber) return this.log("⚠️ Action impossible pour le moment !");
         const playerCities = this.vertices.filter(v => v.building && v.building.owner === p.id && v.building.type === 'city');
@@ -1224,6 +1230,7 @@ updateBankTradeButtonLabel() {
 
     endTurn() {
         if (this.movingRobber) return;
+        if (window.network && network.active && network.localPlayerId !== this.currentTurn && !(network.isHost && this.players[this.currentTurn]?.isAI)) return;
         this.diceRolled = false;
         this.setBuildMode(null);
         this.currentTurn = (this.currentTurn + 1) % this.players.length;
@@ -1232,7 +1239,7 @@ updateBankTradeButtonLabel() {
         if (this.players[this.currentTurn].isAI) {
             document.getElementById('roll-btn').disabled = true;
             document.getElementById('end-turn-btn').disabled = true;
-            setTimeout(() => this.playAITurn(), 600);
+            if (!window.network || !network.active || network.isHost) setTimeout(() => this.playAITurn(), 600);
         } else {
             document.getElementById('roll-btn').disabled = false;
             document.getElementById('end-turn-btn').disabled = true;
@@ -1301,7 +1308,6 @@ updateBankTradeButtonLabel() {
         this.renderBoard();
         this.updateUI();
         this.checkWin();
-        setTimeout(() => this.endTurn(), 900);
     }
 
     checkWin() {
@@ -1313,7 +1319,7 @@ updateBankTradeButtonLabel() {
     }
 
     updateUI() {
-        const me = this.players[this.currentTurn];
+        const me = this.players[(window.network && network.active) ? network.localPlayerId : this.currentTurn];
         if (!me) return;
 
         Array.of('wood', 'brick', 'sheep', 'wheat', 'ore').forEach(r => document.getElementById(`res-${r}`).textContent = me.resources[r]);
@@ -1396,6 +1402,11 @@ updateBankTradeButtonLabel() {
             cardDiv.appendChild(statsDiv);
             pList.appendChild(cardDiv);
         });
+        const activePlayer = this.players[this.currentTurn];
+        const mayAct = !window.network || !network.active || network.localPlayerId === this.currentTurn || (network.isHost && activePlayer?.isAI);
+        document.getElementById('roll-btn').disabled = this.setupPhase || this.diceRolled || !mayAct || !!activePlayer?.isAI;
+        document.getElementById('end-turn-btn').disabled = this.setupPhase || !this.diceRolled || !mayAct || this.movingRobber || !!activePlayer?.isAI;
+        if (window.network && network.active) network.syncFromLocal();
     }
 
     log(msg) {
@@ -1408,14 +1419,264 @@ updateBankTradeButtonLabel() {
 
 const game = new ColonistKnightsGame();
 
+class ColonistNetwork {
+    constructor(gameInstance) {
+        this.game = gameInstance;
+        this.peer = null;
+        this.connections = new Map();
+        this.active = false;
+        this.isHost = false;
+        this.localPlayerId = 0;
+        this.roomCode = '';
+        this.expectedHumans = 1;
+        this.config = null;
+        this.applyingRemote = false;
+        this.started = false;
+        this.playerNames = [];
+    }
+
+    setStatus(message) {
+        const el = document.getElementById('network-status');
+        if (el) el.textContent = message;
+        const joinStatus = document.getElementById('network-status-join');
+        if (joinStatus) joinStatus.textContent = message;
+    }
+
+    makeRoomCode() { return String(Math.floor(10000000 + Math.random() * 90000000)); }
+
+    async createRoom() {
+        if (typeof Peer === 'undefined') return alert('La bibliothèque PeerJS ne s’est pas chargée. Rechargez la page.');
+        const total = parseInt(document.getElementById('online-player-count').value, 10);
+        const humans = parseInt(document.getElementById('online-human-count').value, 10);
+        if (humans < 2 || humans > total) return alert('Il faut au moins 2 joueurs humains et autant ou moins que le nombre total de joueurs.');
+        this.close();
+        this.isHost = true; this.active = true; this.localPlayerId = 0;
+        this.expectedHumans = humans; this.roomCode = this.makeRoomCode();
+        this.config = {
+            totalPlayers: total, humanCount: humans,
+            vp: parseInt(document.getElementById('vp-target').value, 10),
+            difficulty: document.getElementById('ai-difficulty').value
+        };
+        this.playerNames = [document.getElementById('online-host-name').value.trim() || 'Hôte'];
+        this.setStatus('Connexion au serveur de salons…');
+        this.peer = new Peer(`colonist-${this.roomCode}`);
+        this.peer.on('open', () => {
+            document.getElementById('room-code-display').textContent = this.roomCode;
+            document.getElementById('room-lobby').classList.remove('hidden');
+            this.refreshLobby();
+            this.setStatus('Salon créé. En attente des autres joueurs.');
+        });
+        this.peer.on('connection', conn => this.acceptConnection(conn));
+        this.peer.on('error', err => { this.setStatus(`Erreur réseau : ${err.type || err.message}`); alert(`Impossible de créer le salon : ${err.message || err.type}`); });
+    }
+
+    acceptConnection(conn) {
+        conn.on('open', () => {
+            if (this.connections.size >= this.expectedHumans - 1 || this.started) {
+                conn.send({ type: 'reject', message: 'Ce salon est complet ou la partie a déjà commencé.' });
+                conn.close(); return;
+            }
+            let playerId = 1; while (this.connections.has(playerId) && playerId < this.expectedHumans) playerId++;
+            if (playerId >= this.expectedHumans) { conn.send({ type: 'reject', message: 'Ce salon est complet.' }); conn.close(); return; }
+            this.connections.set(playerId, conn);
+            conn.on('data', data => this.onHostMessage(playerId, conn, data));
+            conn.on('close', () => {
+                this.connections.delete(playerId);
+                this.setStatus('Un joueur a quitté le salon.');
+                this.refreshLobby();
+            });
+            conn.send({ type: 'welcome', playerId, config: this.config });
+            this.playerNames[playerId] = conn.metadata?.name || `Joueur ${playerId + 1}`;
+            this.refreshLobby();
+        });
+    }
+
+    refreshLobby() {
+        const count = this.connections.size + 1;
+        const label = document.getElementById('lobby-players');
+        if (label) label.textContent = `${count} / ${this.expectedHumans} joueurs humains connectés`;
+        const btn = document.getElementById('host-start-online');
+        if (btn) btn.disabled = count !== this.expectedHumans;
+    }
+
+    startHostedGame() {
+        if (!this.isHost || this.connections.size + 1 !== this.expectedHumans) return;
+        document.getElementById('room-lobby').classList.add('hidden');
+        document.getElementById('setup-modal').classList.add('hidden');
+        document.getElementById('game-container').classList.remove('hidden');
+        this.game.init(this.config.totalPlayers, this.config.vp, this.config.difficulty, this.config.humanCount, this.playerNames);
+        this.started = true;
+        this.connections.forEach(conn => conn.send({ type: 'start', config: this.config, playerNames: this.playerNames }));
+        this.broadcastSnapshot();
+    }
+
+    joinRoom() {
+        if (typeof Peer === 'undefined') return alert('La bibliothèque PeerJS ne s’est pas chargée. Rechargez la page.');
+        const code = document.getElementById('join-room-code').value.trim().replace(/\D/g, '');
+        if (code.length !== 8) return alert('Saisissez le code à 8 chiffres communiqué par l’hôte.');
+        this.close(); this.isHost = false; this.active = true; this.roomCode = code;
+        this.setStatus('Connexion au salon…');
+        this.peer = new Peer();
+        this.peer.on('open', () => {
+            const name = document.getElementById('join-player-name').value.trim() || 'Joueur';
+            const conn = this.peer.connect(`colonist-${code}`, { reliable: true, metadata: { name } });
+            this.hostConnection = conn;
+            conn.on('open', () => this.setStatus('Connecté. En attente du lancement par l’hôte…'));
+            conn.on('data', data => this.onGuestMessage(data));
+            conn.on('close', () => this.setStatus('Connexion avec l’hôte interrompue.'));
+            conn.on('error', err => this.setStatus(`Erreur de connexion : ${err.message || err.type}`));
+        });
+        this.peer.on('error', err => { this.setStatus(`Erreur réseau : ${err.type || err.message}`); alert(`Impossible de rejoindre le salon : ${err.message || err.type}`); });
+    }
+
+    onGuestMessage(data) {
+        if (!data || !data.type) return;
+        if (data.type === 'reject') { this.setStatus(data.message); alert(data.message); return; }
+        if (data.type === 'welcome') {
+            this.localPlayerId = data.playerId;
+            this.config = data.config;
+            this.setStatus(`Connecté au salon ${this.roomCode} comme joueur ${this.localPlayerId + 1}.`);
+        }
+        if (data.type === 'start') {
+            this.config = data.config;
+            this.playerNames = data.playerNames || [];
+            document.getElementById('setup-modal').classList.add('hidden');
+            document.getElementById('join-panel').classList.add('hidden');
+            document.getElementById('game-container').classList.remove('hidden');
+            this.game.init(this.config.totalPlayers, this.config.vp, this.config.difficulty, this.config.humanCount, this.playerNames);
+            this.started = true;
+            this.setStatus('Partie privée en cours.');
+        }
+        if (data.type === 'snapshot' && this.started) this.applySnapshot(data.snapshot);
+    }
+
+    onHostMessage(playerId, conn, data) {
+        if (!data || !data.type) return;
+        if (data.type === 'snapshot' && this.started && playerId === this.game.currentTurn) {
+            this.applySnapshot(data.snapshot, false);
+            this.broadcastSnapshot();
+            this.runHostAutomation();
+        }
+    }
+
+    runHostAutomation() {
+        if (!this.isHost || !this.started) return;
+        const current = this.game.players[this.game.currentTurn];
+        if (!current || !current.isAI) return;
+        if (this.game.setupPhase) {
+            setTimeout(() => {
+                if (this.game.setupPhase && this.game.players[this.game.currentTurn]?.isAI) {
+                    this.game.placeBotSetup(this.game.players[this.game.currentTurn]);
+                    this.runHostAutomation();
+                }
+            }, 350);
+        } else if (!this.game.diceRolled) {
+            setTimeout(() => { if (this.game.players[this.game.currentTurn]?.isAI && !this.game.diceRolled) this.game.playAITurn(); }, 500);
+        }
+    }
+
+    serialize() {
+        const g = this.game;
+        return {
+            vpTarget: g.vpTarget, aiDifficulty: g.aiDifficulty, currentTurn: g.currentTurn,
+            barbarianPos: g.barbarianPos, buildMode: g.buildMode, diceRolled: g.diceRolled,
+            setupPhase: g.setupPhase, setupStep: g.setupStep, setupIndex: g.setupIndex,
+            setupOrder: g.setupOrder, discardTarget: g.discardTarget, discardPool: g.discardPool,
+            metropolisOwners: g.metropolisOwners, defenderOfCatanId: g.defenderOfCatanId,
+            firstBarbarianAttackHappened: g.firstBarbarianAttackHappened, movingRobber: g.movingRobber,
+            players: g.players.map(({ knights, ...player }) => player),
+            vertices: g.vertices.map(v => ({ id: v.id, x: v.x, y: v.y, building: v.building, knight: v.knight })),
+            edges: g.edges.map(e => ({ id: e.id, v1: e.v1.id, v2: e.v2.id, owner: e.owner, hexCount: e.hexCount })),
+            hexes: g.hexes.map(h => ({ x: h.x, y: h.y, size: h.size, terrain: h.terrain.type, number: h.number, robber: h.robber, vertices: h.vertices.map(v => v.id) })),
+            ports: g.ports.map(p => ({ edge: p.edge.id, v1: p.v1.id, v2: p.v2.id, x: p.x, y: p.y, type: p.type, label: p.label, res: p.res })),
+            dice: { red: document.getElementById('die-red').textContent, yellow: document.getElementById('die-yellow').textContent, event: document.getElementById('die-event').textContent },
+            logs: Array.from(document.querySelectorAll('#log-entries > div')).slice(0, 60).map(el => el.textContent)
+        };
+    }
+
+    applySnapshot(snapshot, broadcast = false) {
+        if (!snapshot) return;
+        this.applyingRemote = true;
+        const g = this.game;
+        g.vpTarget = snapshot.vpTarget; g.aiDifficulty = snapshot.aiDifficulty;
+        g.currentTurn = snapshot.currentTurn; g.barbarianPos = snapshot.barbarianPos;
+        g.buildMode = snapshot.buildMode; g.diceRolled = snapshot.diceRolled;
+        g.setupPhase = snapshot.setupPhase; g.setupStep = snapshot.setupStep;
+        g.setupIndex = snapshot.setupIndex; g.setupOrder = snapshot.setupOrder;
+        g.discardTarget = snapshot.discardTarget; g.discardPool = snapshot.discardPool || {};
+        g.metropolisOwners = snapshot.metropolisOwners; g.defenderOfCatanId = snapshot.defenderOfCatanId;
+        g.firstBarbarianAttackHappened = snapshot.firstBarbarianAttackHappened; g.movingRobber = snapshot.movingRobber;
+        const vertices = snapshot.vertices.map(v => ({ ...v }));
+        const vm = new Map(vertices.map(v => [v.id, v]));
+        g.vertices = vertices;
+        g.edges = snapshot.edges.map(e => ({ ...e, v1: vm.get(e.v1), v2: vm.get(e.v2) }));
+        const em = new Map(g.edges.map(e => [e.id, e]));
+        g.hexes = snapshot.hexes.map(h => ({ ...h, terrain: TERRAINS.find(t => t.type === h.terrain), vertices: h.vertices.map(id => vm.get(id)) }));
+        g.ports = snapshot.ports.map(p => ({ ...p, edge: em.get(p.edge), v1: vm.get(p.v1), v2: vm.get(p.v2) }));
+        g.players = snapshot.players.map(p => ({ ...p, knights: [] }));
+        g.vertices.forEach(v => { if (v.knight && g.players[v.knight.owner]) g.players[v.knight.owner].knights.push(v.knight); });
+        if (snapshot.dice) {
+            document.getElementById('die-red').textContent = snapshot.dice.red;
+            document.getElementById('die-yellow').textContent = snapshot.dice.yellow;
+            document.getElementById('die-event').textContent = snapshot.dice.event;
+        }
+        const log = document.getElementById('log-entries');
+        if (log && snapshot.logs) log.innerHTML = snapshot.logs.map(line => `<div>${this.escapeHtml(line)}</div>`).join('');
+        g.renderBoard(); g.updateUI();
+        this.applyingRemote = false;
+        if (broadcast && this.isHost) this.broadcastSnapshot();
+    }
+
+    escapeHtml(value) { return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+    syncFromLocal() {
+        if (!this.active || !this.started || this.applyingRemote) return;
+        if (this.isHost) this.broadcastSnapshot();
+        else if (this.localPlayerId === this.game.currentTurn && this.hostConnection?.open) this.hostConnection.send({ type: 'snapshot', snapshot: this.serialize() });
+    }
+
+    broadcastSnapshot() {
+        if (!this.isHost || !this.started) return;
+        const packet = { type: 'snapshot', snapshot: this.serialize() };
+        this.connections.forEach(conn => { if (conn.open) conn.send(packet); });
+    }
+
+    close() {
+        if (this.peer) { try { this.peer.destroy(); } catch (_) {} }
+        this.peer = null; this.hostConnection = null; this.connections.clear();
+        this.active = false; this.started = false; this.isHost = false; this.applyingRemote = false;
+    }
+}
+
+const network = new ColonistNetwork(game);
+window.network = network;
+
 document.getElementById('start-btn').onclick = () => {
+    network.close();
     const count = parseInt(document.getElementById('player-count').value, 10);
     const vp = parseInt(document.getElementById('vp-target').value, 10);
     const diff = document.getElementById('ai-difficulty').value;
+    const humans = parseInt(document.getElementById('human-count').value, 10);
+    if (humans > count) return alert('Le nombre d’humains ne peut pas dépasser le nombre total de joueurs.');
     document.getElementById('setup-modal').classList.add('hidden');
     document.getElementById('game-container').classList.remove('hidden');
-    game.init(count, vp, diff);
+    game.init(count, vp, diff, humans);
 };
+document.getElementById('create-room-btn').onclick = () => network.createRoom();
+document.getElementById('join-room-btn').onclick = () => {
+    document.getElementById('join-panel').classList.remove('hidden');
+    document.getElementById('room-lobby').classList.add('hidden');
+};
+document.getElementById('confirm-join-btn').onclick = () => network.joinRoom();
+document.getElementById('host-start-online').onclick = () => network.startHostedGame();
+const cancelNetwork = () => {
+    network.close();
+    document.getElementById('room-lobby').classList.add('hidden');
+    document.getElementById('join-panel').classList.add('hidden');
+    document.getElementById('setup-modal').classList.remove('hidden');
+};
+document.getElementById('cancel-network-btn').onclick = cancelNetwork;
+document.getElementById('cancel-network-btn-join').onclick = cancelNetwork;
 
 document.getElementById('roll-btn').onclick = () => game.rollDice();
 document.getElementById('end-turn-btn').onclick = () => game.endTurn();
