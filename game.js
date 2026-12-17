@@ -553,10 +553,12 @@ class ColonistKnightsGame {
             this.setBuildMode(null);
             this.log("Placement terminé ! Le premier joueur peut lancer les dés.");
             this.updateUI();
+            if (window.network && network.active) network.syncFromLocal(true);
             return;
         }
 
         this.currentTurn = this.setupOrder[this.setupIndex];
+        if (window.network && network.active) network.syncFromLocal(true);
         const player = this.players[this.currentTurn];
         if (player.isAI) {
             if (!window.network || !network.active || network.isHost) this.placeBotSetup(player);
@@ -1235,6 +1237,7 @@ updateBankTradeButtonLabel() {
         this.setBuildMode(null);
         this.currentTurn = (this.currentTurn + 1) % this.players.length;
         this.updateUI();
+        if (window.network && network.active) network.syncFromLocal(true);
 
         if (this.players[this.currentTurn].isAI) {
             document.getElementById('roll-btn').disabled = true;
@@ -1308,6 +1311,7 @@ updateBankTradeButtonLabel() {
         this.renderBoard();
         this.updateUI();
         this.checkWin();
+        if (!this.players.some(p => p.vp >= this.vpTarget)) this.endTurn();
     }
 
     checkWin() {
@@ -1433,6 +1437,7 @@ class ColonistNetwork {
         this.applyingRemote = false;
         this.started = false;
         this.playerNames = [];
+        this.botTimer = null;
     }
 
     setStatus(message) {
@@ -1519,7 +1524,7 @@ class ColonistNetwork {
         this.peer = new Peer();
         this.peer.on('open', () => {
             const name = document.getElementById('join-player-name').value.trim() || 'Joueur';
-            const conn = this.peer.connect(`colonist-${code}`, { reliable: true, metadata: { name } });
+            const conn = this.peer.connect(`colonist-${code}`, { reliable: true, serialization: 'json', metadata: { name } });
             this.hostConnection = conn;
             conn.on('open', () => this.setStatus('Connecté. En attente du lancement par l’hôte…'));
             conn.on('data', data => this.onGuestMessage(data));
@@ -1560,19 +1565,16 @@ class ColonistNetwork {
     }
 
     runHostAutomation() {
-        if (!this.isHost || !this.started) return;
+        if (!this.isHost || !this.started || this.botTimer !== null) return;
         const current = this.game.players[this.game.currentTurn];
         if (!current || !current.isAI) return;
-        if (this.game.setupPhase) {
-            setTimeout(() => {
-                if (this.game.setupPhase && this.game.players[this.game.currentTurn]?.isAI) {
-                    this.game.placeBotSetup(this.game.players[this.game.currentTurn]);
-                    this.runHostAutomation();
-                }
-            }, 350);
-        } else if (!this.game.diceRolled) {
-            setTimeout(() => { if (this.game.players[this.game.currentTurn]?.isAI && !this.game.diceRolled) this.game.playAITurn(); }, 500);
-        }
+        this.botTimer = setTimeout(() => {
+            this.botTimer = null;
+            const bot = this.game.players[this.game.currentTurn];
+            if (!bot || !bot.isAI) return;
+            if (this.game.setupPhase) this.game.placeBotSetup(bot);
+            else if (!this.game.diceRolled) this.game.playAITurn();
+        }, this.game.setupPhase ? 350 : 500);
     }
 
     serialize() {
@@ -1629,10 +1631,12 @@ class ColonistNetwork {
 
     escapeHtml(value) { return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
-    syncFromLocal() {
+    syncFromLocal(force = false) {
         if (!this.active || !this.started || this.applyingRemote) return;
         if (this.isHost) this.broadcastSnapshot();
-        else if (this.localPlayerId === this.game.currentTurn && this.hostConnection?.open) this.hostConnection.send({ type: 'snapshot', snapshot: this.serialize() });
+        else if ((force || this.localPlayerId === this.game.currentTurn) && this.hostConnection?.open) {
+            this.hostConnection.send({ type: 'snapshot', snapshot: this.serialize() });
+        }
     }
 
     broadcastSnapshot() {
@@ -1642,6 +1646,7 @@ class ColonistNetwork {
     }
 
     close() {
+        if (this.botTimer !== null) { clearTimeout(this.botTimer); this.botTimer = null; }
         if (this.peer) { try { this.peer.destroy(); } catch (_) {} }
         this.peer = null; this.hostConnection = null; this.connections.clear();
         this.active = false; this.started = false; this.isHost = false; this.applyingRemote = false;
