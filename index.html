@@ -42,7 +42,43 @@
         <option value="normal" selected>Stratège (Standard)</option>
       </select>
     </div>
-    <button id="start-btn" class="btn-play">▶ LANCER LA PARTIE</button>
+    <button id="start-btn" class="btn-play">▶ PARTIE LOCALE CONTRE DES BOTS</button>
+    <div class="online-divider"><span>OU JOUER EN LIGNE</span></div>
+    <div class="form-group online-config">
+      <label>Nombre total de joueurs (humains + bots)</label>
+      <select id="online-player-count"><option value="2">2 joueurs</option><option value="3">3 joueurs</option><option value="4" selected>4 joueurs</option></select>
+    </div>
+    <div class="form-group online-config">
+      <label>Nombre de joueurs humains (hôte compris)</label>
+      <select id="online-human-count"><option value="2">2 humains</option><option value="3">3 humains</option><option value="4" selected>4 humains</option></select>
+    </div>
+    <div class="form-group online-config">
+      <label>Votre pseudo</label><input id="online-host-name" type="text" maxlength="18" placeholder="Votre pseudo" value="Hôte">
+    </div>
+    <button id="create-room-btn" class="btn-play btn-online">🔒 CRÉER UNE PARTIE PRIVÉE</button>
+    <button id="join-room-btn" class="btn-play btn-join">↗ REJOINDRE AVEC UN CODE</button>
+    <p id="network-status" class="network-status">Parties privées entre 2 et 4 joueurs.</p>
+  </div>
+</div>
+
+<div id="room-lobby" class="modal hidden">
+  <div class="modal-card">
+    <h2>🔒 Salon privé</h2>
+    <p class="subtitle">Communique ce code aux autres joueurs. La partie ne sera accessible qu’aux personnes qui le possèdent.</p>
+    <div class="room-code" id="room-code-display">------</div>
+    <p id="lobby-players" class="subtitle">1 / 4 joueurs humains connectés</p>
+    <button id="host-start-online" class="btn-play" disabled>▶ LANCER LA PARTIE</button>
+    <button id="cancel-network-btn" class="btn-cancel">Annuler</button>
+  </div>
+</div>
+<div id="join-panel" class="modal hidden">
+  <div class="modal-card">
+    <h2>↗ Rejoindre une partie</h2>
+    <div class="form-group"><label>Code du salon</label><input id="join-room-code" type="text" inputmode="numeric" maxlength="8" placeholder="Code à 8 chiffres"></div>
+    <div class="form-group"><label>Votre pseudo</label><input id="join-player-name" type="text" maxlength="18" placeholder="Votre pseudo"></div>
+    <p id="network-status-join" class="network-status">Saisissez le code transmis par l’hôte.</p>
+    <button id="confirm-join-btn" class="btn-play">SE CONNECTER</button>
+    <button id="cancel-network-btn-join" class="btn-cancel">Retour</button>
   </div>
 </div>
 
@@ -189,6 +225,7 @@
   </div>
 </div>
 
-<script src="game.js?v=20261216-2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="game.js?v=20261217-1"></script>
 </body>
 </html>
